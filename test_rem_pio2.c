@@ -20,8 +20,7 @@
 #include <string.h>
 #include <time.h>
 #include <fenv.h>
-
-#pragma STDC FENV_ACCESS ON
+#include "fenv_access.h"
 
 #include "rem_pio2.h"
 

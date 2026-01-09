@@ -15,8 +15,7 @@
 #include "rem_pio2_common.h"
 #include "two_over_pi.h"
 #include <fenv.h>
-
-#pragma STDC FENV_ACCESS ON
+#include "fenv_access.h"
 
 /*
  * Constants for single precision

@@ -136,6 +136,7 @@ gcc -O2 example.c -L. -lrem_pio2 -lm -o example
 | `rem_pio2.c` | Double precision implementation |
 | `rem_pio2f.c` | Single precision implementation |
 | `rem_pio2_common.h` | Internal IEEE 754 bit manipulation helpers |
+| `fenv_access.h` | Portable FP environment pragma (see below) |
 | `two_over_pi.h` | Pre-computed 2/pi constant (1584 bits) |
 | `generate_table.py` | Script to regenerate the constant table |
 | `test_rem_pio2.c` | Comprehensive test suite |
@@ -211,6 +212,91 @@ The implementation saves the current IEEE rounding mode at entry, forces
 `FE_TONEAREST` for all internal arithmetic, and restores the original
 mode before returning. This ensures consistent results regardless of the
 caller's rounding mode setting.
+
+## Compiler Compatibility
+
+### Floating-Point Environment Access
+
+This library manipulates the IEEE floating-point environment (rounding
+modes) and requires the compiler to respect these operations. The C99
+standard provides `#pragma STDC FENV_ACCESS ON` for this purpose, but
+compiler support varies.
+
+**Clang**: Full support for `STDC FENV_ACCESS`.
+
+**GCC**: Does not support the pragma (warns "ignoring #pragma STDC
+FENV_ACCESS"). The library works around this via `fenv_access.h`, which:
+
+1. Suppresses the unknown pragma warning
+2. Adds `#pragma GCC optimize ("no-fast-math")` to prevent unsafe
+   floating-point optimizations
+
+This means the library is safe to use even if your project compiles with
+`-ffast-math` - GCC will disable fast-math optimizations for the library
+code only.
+
+### The GCC_USE_FAST_MATH Option
+
+If you need to disable the automatic `no-fast-math` protection (e.g.,
+for benchmarking or if you've verified correctness in your specific use
+case), define `GCC_USE_FAST_MATH`:
+
+```bash
+make CFLAGS="-O2 -DGCC_USE_FAST_MATH -ffast-math" all
+```
+
+**Warning**: This combination may cause incorrect results. Test results
+with GCC 14.2.0:
+
+| Build flags | Result |
+|-------------|--------|
+| (default) | 29/29 tests pass |
+| `-ffast-math` | 29/29 tests pass (protected) |
+| `-ffast-math -fno-finite-math-only` | 29/29 tests pass (protected) |
+| `-DGCC_USE_FAST_MATH` | 29/29 tests pass |
+| `-DGCC_USE_FAST_MATH -ffast-math` | 26/29 tests pass |
+| `-DGCC_USE_FAST_MATH -ffast-math -fno-finite-math-only` | 29/29 tests pass |
+
+The failures with `-DGCC_USE_FAST_MATH -ffast-math` are in NaN/infinity
+handling, because `-ffast-math` implies `-ffinite-math-only`. If your
+application never passes NaN or infinity to these functions, this
+combination may be acceptable.
+
+For developers who want fast-math optimizations throughout their code
+including this library, `-DGCC_USE_FAST_MATH -ffast-math -fno-finite-math-only`
+passes all tests with GCC 14.2.0. This combination enables most fast-math
+optimizations while preserving correct NaN/infinity handling.
+
+### Clang and Fast-Math
+
+Clang is stricter than GCC: it refuses to compile code that uses both
+`FENV_ACCESS ON` and `-ffast-math`:
+
+```
+error: '#pragma STDC FENV_ACCESS ON' is illegal when precise is disabled
+```
+
+However, you can enable individual fast-math optimizations that are
+compatible with `FENV_ACCESS`. Tested with Clang 19.1.7:
+
+| Flag | Compatible |
+|------|------------|
+| `-ffp-contract=fast` | Yes |
+| `-fno-trapping-math` | Yes |
+| `-fassociative-math` | Yes |
+| `-fno-math-errno` | Yes |
+| `-fno-signed-zeros` | No |
+| `-freciprocal-math` | No |
+
+Recommended Clang fast-math combination:
+
+```bash
+make CC=clang CFLAGS="-O2 -ffp-contract=fast -fno-trapping-math \
+    -fassociative-math -fno-math-errno"
+```
+
+This enables FMA folding, skips trap checks, allows reassociation, and
+avoids errno overhead - while preserving correct `FENV_ACCESS` semantics.
 
 ## License
 
