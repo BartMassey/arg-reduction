@@ -1,3 +1,4 @@
 *.o
 *.a
 /*.pdf
+/test_rem_pio2

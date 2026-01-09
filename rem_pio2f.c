@@ -6,11 +6,17 @@
  *
  * For small to medium floats, we use a simplified algorithm.
  * For large floats, we call the double precision kernel.
+ *
+ * This function produces correctly rounded results regardless of the current
+ * IEEE rounding mode by forcing round-to-nearest internally.
  */
 
 #include "rem_pio2.h"
 #include "rem_pio2_common.h"
 #include "two_over_pi.h"
+#include <fenv.h>
+
+#pragma STDC FENV_ACCESS ON
 
 /*
  * Constants for single precision
@@ -29,6 +35,7 @@ pio2_1t_f = 1.58932547735281966916e-08;  /* pi/2 - pio2_1_f */
 int rem_pio2f(float x, float y[2]) {
     double w, r, fn;
     int32_t n, ix, hx;
+    int saved_round_mode;
 
     hx = (int32_t)float_to_bits(x);
     ix = hx & 0x7fffffff;
@@ -36,11 +43,15 @@ int rem_pio2f(float x, float y[2]) {
     /* Handle small arguments: |x| <= pi/4 */
     /* 0x3f490fdb is float representation of pi/4 */
     if (ix <= 0x3f490fdb) {
-        /* |x| < pi/4, no reduction needed */
+        /* |x| < pi/4, no reduction needed - no arithmetic, rounding mode irrelevant */
         y[0] = x;
         y[1] = 0.0f;
         return 0;
     }
+
+    /* Save current rounding mode and set to round-to-nearest for consistent results */
+    saved_round_mode = fegetround();
+    fesetround(FE_TONEAREST);
 
     /* Handle |x| < 9*pi/4 */
     if (ix < 0x4016cbe4) {
@@ -50,11 +61,13 @@ int rem_pio2f(float x, float y[2]) {
                 r = (double)x - pio2_1_f;
                 y[0] = (float)(r - pio2_1t_f);
                 y[1] = (float)((r - (double)y[0]) - pio2_1t_f);
+                fesetround(saved_round_mode);
                 return 1;
             } else {
                 r = (double)x + pio2_1_f;
                 y[0] = (float)(r + pio2_1t_f);
                 y[1] = (float)((r - (double)y[0]) + pio2_1t_f);
+                fesetround(saved_round_mode);
                 return 7;  /* -1 mod 8 -> 3 mod 4 */
             }
         } else {
@@ -64,12 +77,14 @@ int rem_pio2f(float x, float y[2]) {
                 w = 2.0 * pio2_1t_f;
                 y[0] = (float)(r - w);
                 y[1] = (float)((r - (double)y[0]) - w);
+                fesetround(saved_round_mode);
                 return 2;
             } else {
                 r = (double)x + 2.0 * pio2_1_f;
                 w = 2.0 * pio2_1t_f;
                 y[0] = (float)(r + w);
                 y[1] = (float)((r - (double)y[0]) + w);
+                fesetround(saved_round_mode);
                 return 6;  /* -2 mod 8 -> 2 mod 4 */
             }
         }
@@ -86,6 +101,7 @@ int rem_pio2f(float x, float y[2]) {
         y[0] = (float)(r - w);
         y[1] = (float)((r - (double)y[0]) - w);
 
+        fesetround(saved_round_mode);
         if (hx < 0) {
             y[0] = -y[0];
             y[1] = -y[1];
@@ -96,6 +112,7 @@ int rem_pio2f(float x, float y[2]) {
 
     /* Handle infinity and NaN */
     if (ix >= 0x7f800000) {
+        fesetround(saved_round_mode);
         y[0] = y[1] = x - x;  /* NaN */
         return 0;
     }
@@ -104,11 +121,13 @@ int rem_pio2f(float x, float y[2]) {
     /* For float, max exponent is 127, much simpler than double */
 
     /* Convert to double and use rem_pio2 */
+    /* Note: Keep round-to-nearest for the float conversions to ensure consistency */
     double yd[2];
     n = rem_pio2((double)x, yd);
     y[0] = (float)yd[0];
     y[1] = (float)yd[1];
 
+    fesetround(saved_round_mode);
     return n & 7;
 }
 

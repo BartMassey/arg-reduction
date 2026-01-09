@@ -8,7 +8,8 @@
  *   4. Worst-case from Kahan's search
  *   5. Random testing
  *   6. Single precision tests
- *   7. Identity verification (sin/cos)
+ *   7. Simple API tests
+ *   8. Rounding mode independence (all IEEE rounding modes)
  */
 
 #include <stdio.h>
@@ -18,6 +19,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
+#include <fenv.h>
+
+#pragma STDC FENV_ACCESS ON
 
 #include "rem_pio2.h"
 
@@ -504,6 +508,148 @@ static void test_simple_api(void) {
 }
 
 /*
+ * Test 8: Rounding mode independence
+ *
+ * Verify that the results are identical regardless of the current
+ * IEEE rounding mode. This tests the rounding mode save/restore mechanism.
+ */
+static void test_rounding_modes(void) {
+    printf("\n=== Test 8: Rounding Mode Independence ===\n");
+
+    /* Rounding modes to test */
+    struct {
+        int mode;
+        const char *name;
+    } modes[] = {
+        { FE_TONEAREST,  "FE_TONEAREST" },
+        { FE_DOWNWARD,   "FE_DOWNWARD" },
+        { FE_UPWARD,     "FE_UPWARD" },
+        { FE_TOWARDZERO, "FE_TOWARDZERO" },
+    };
+    int num_modes = sizeof(modes) / sizeof(modes[0]);
+
+    /* Test values that exercise all code paths */
+    double test_values[] = {
+        0.5,                    /* Small, no reduction */
+        1.0,                    /* Near pi/4, special case */
+        2.0,                    /* Between pi/4 and 3pi/4 */
+        5.0,                    /* Medium */
+        100.0,                  /* Medium-large */
+        1e6,                    /* Larger medium */
+        1e10,                   /* Large, uses Payne-Hanek */
+        1e22,                   /* Paper's test case */
+        -1.0,                   /* Negative */
+        -1e10,                  /* Large negative */
+    };
+    int num_values = sizeof(test_values) / sizeof(test_values[0]);
+
+    /* Store reference results (computed with FE_TONEAREST) */
+    double ref_y0[10], ref_y1[10];
+    int ref_n[10];
+
+    int saved_mode = fegetround();
+
+    /* Compute reference results */
+    fesetround(FE_TONEAREST);
+    for (int i = 0; i < num_values; i++) {
+        double y[2];
+        ref_n[i] = rem_pio2(test_values[i], y);
+        ref_y0[i] = y[0];
+        ref_y1[i] = y[1];
+    }
+
+    /* Test each rounding mode */
+    int errors = 0;
+    for (int m = 0; m < num_modes; m++) {
+        fesetround(modes[m].mode);
+
+        for (int i = 0; i < num_values; i++) {
+            double y[2];
+            int n = rem_pio2(test_values[i], y);
+
+            /* Results must be bit-identical */
+            if (n != ref_n[i] || y[0] != ref_y0[i] || y[1] != ref_y1[i]) {
+                if (errors < 5) {  /* Limit output */
+                    printf("  MISMATCH: mode=%s, x=%.17g\n",
+                           modes[m].name, test_values[i]);
+                    printf("    Reference: n=%d, y0=%.17g, y1=%.17g\n",
+                           ref_n[i], ref_y0[i], ref_y1[i]);
+                    printf("    Got:       n=%d, y0=%.17g, y1=%.17g\n",
+                           n, y[0], y[1]);
+                }
+                errors++;
+            }
+        }
+    }
+
+    TEST("double precision, all rounding modes");
+    if (errors == 0) {
+        PASS();
+    } else {
+        FAIL("%d mismatches", errors);
+    }
+
+    /* Also test single precision */
+    float ref_yf0[10], ref_yf1[10];
+    int ref_nf[10];
+    float test_values_f[] = {
+        0.5f, 1.0f, 2.0f, 5.0f, 100.0f, 1e6f, 1e7f, -1.0f, -1e6f, 1e8f
+    };
+
+    fesetround(FE_TONEAREST);
+    for (int i = 0; i < 10; i++) {
+        float y[2];
+        ref_nf[i] = rem_pio2f(test_values_f[i], y);
+        ref_yf0[i] = y[0];
+        ref_yf1[i] = y[1];
+    }
+
+    errors = 0;
+    for (int m = 0; m < num_modes; m++) {
+        fesetround(modes[m].mode);
+
+        for (int i = 0; i < 10; i++) {
+            float y[2];
+            int n = rem_pio2f(test_values_f[i], y);
+
+            if (n != ref_nf[i] || y[0] != ref_yf0[i] || y[1] != ref_yf1[i]) {
+                if (errors < 5) {
+                    printf("  MISMATCH (float): mode=%s, x=%.9g\n",
+                           modes[m].name, test_values_f[i]);
+                    printf("    Reference: n=%d, y0=%.9g, y1=%.9g\n",
+                           ref_nf[i], ref_yf0[i], ref_yf1[i]);
+                    printf("    Got:       n=%d, y0=%.9g, y1=%.9g\n",
+                           n, y[0], y[1]);
+                }
+                errors++;
+            }
+        }
+    }
+
+    TEST("single precision, all rounding modes");
+    if (errors == 0) {
+        PASS();
+    } else {
+        FAIL("%d mismatches", errors);
+    }
+
+    /* Verify rounding mode is properly restored */
+    TEST("rounding mode restoration");
+    fesetround(FE_UPWARD);
+    double y[2];
+    rem_pio2(1e10, y);
+    if (fegetround() == FE_UPWARD) {
+        PASS();
+    } else {
+        FAIL("rounding mode not restored (got %d, expected %d)",
+             fegetround(), FE_UPWARD);
+    }
+
+    /* Restore original mode */
+    fesetround(saved_mode);
+}
+
+/*
  * Main entry point
  */
 int main(void) {
@@ -517,6 +663,7 @@ int main(void) {
     test_random();
     test_single_precision();
     test_simple_api();
+    test_rounding_modes();
 
     printf("\n========================================\n");
     printf("Tests passed: %d\n", tests_passed);

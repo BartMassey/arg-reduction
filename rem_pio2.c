@@ -15,6 +15,9 @@
 #include "rem_pio2.h"
 #include "rem_pio2_common.h"
 #include "two_over_pi.h"
+#include <fenv.h>
+
+#pragma STDC FENV_ACCESS ON
 
 /*
  * Additional constants for medium-range reduction.
@@ -220,23 +223,32 @@ recompute:
 
 /*
  * rem_pio2 - Main entry point for double precision reduction
+ *
+ * This function is designed to produce correctly rounded results
+ * regardless of the current IEEE rounding mode by forcing round-to-nearest
+ * internally.
  */
 int rem_pio2(double x, double y[2]) {
     double z, w, t, r, fn;
     double tx[3], ty[2];
     uint32_t hx, lx;
     int32_t e0, i, j, n, nx, ix;
+    int saved_round_mode;
 
     hx = get_high_word(x);
     ix = hx & 0x7fffffff;
 
     /* Handle small arguments: |x| < pi/4 (approximately) */
     if (ix <= 0x3fe921fb) {
-        /* |x| < pi/4, no reduction needed */
+        /* |x| < pi/4, no reduction needed - no arithmetic, rounding mode irrelevant */
         y[0] = x;
         y[1] = 0.0;
         return 0;
     }
+
+    /* Save current rounding mode and set to round-to-nearest for consistent results */
+    saved_round_mode = fegetround();
+    fesetround(FE_TONEAREST);
 
     /* Handle very small arguments (optimization) */
     if (ix < 0x4002d97c) {
@@ -254,6 +266,7 @@ int rem_pio2(double x, double y[2]) {
                 y[0] = z - pio2_2t;
                 y[1] = (z - y[0]) - pio2_2t;
             }
+            fesetround(saved_round_mode);
             return 1;
         } else {
             /* x in (-3*pi/4, -pi/4) */
@@ -266,6 +279,7 @@ int rem_pio2(double x, double y[2]) {
                 y[0] = z + pio2_2t;
                 y[1] = (z - y[0]) + pio2_2t;
             }
+            fesetround(saved_round_mode);
             return -1 & 7;  /* Returns 7 (which is -1 mod 8, giving 3 mod 4) */
         }
     }
@@ -305,6 +319,7 @@ int rem_pio2(double x, double y[2]) {
 
         y[1] = (r - y[0]) - w;
 
+        fesetround(saved_round_mode);
         if (hx & SIGN_MASK_D) {
             y[0] = -y[0];
             y[1] = -y[1];
@@ -315,6 +330,7 @@ int rem_pio2(double x, double y[2]) {
 
     /* Handle infinity and NaN */
     if (ix >= 0x7ff00000) {
+        fesetround(saved_round_mode);
         y[0] = y[1] = x - x;  /* NaN */
         return 0;
     }
@@ -340,6 +356,7 @@ int rem_pio2(double x, double y[2]) {
 
     n = __kernel_rem_pio2(tx, ty, e0, nx);
 
+    fesetround(saved_round_mode);
     if (hx & SIGN_MASK_D) {
         y[0] = -ty[0];
         y[1] = -ty[1];
