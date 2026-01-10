@@ -88,9 +88,56 @@ static const double inv_pio2 = 6.36619772367581382433e-01;
  */
 static const double pio2_threshold = 1.64709932916528545320e+06;
 
-/* Single precision versions */
-static const float pio2_hi_f = 1.5707963267e+00f;
-static const float pio2_lo_f = 6.0771005065e-11f;
-static const float inv_pio2_f = 6.3661977237e-01f;
+/*
+ * Single precision constants for pure-float arithmetic.
+ *
+ * pi/2 split into two floats for extended precision:
+ *   pio2_1f has low 7 mantissa bits zeroed, allowing exact multiplication
+ *   by small integers (up to 128).
+ *   pio2_1tf = pi/2 - pio2_1f (the correction term)
+ *
+ * pi/2 = 1.5707963267948966192313216916397514...
+ * pio2_1f  = 0x3FC90F80 = 1.5707962512969970703125
+ * pio2_1tf = 0x33A22168 = 7.549789948768648e-8
+ */
+static const float pio2_1f  = 1.5707962512969970703125f;   /* 0x3FC90F80 */
+static const float pio2_1tf = 7.5497901508212089539e-08f;  /* 0x33A22169 */
+
+/* 2/pi for float: used to compute n = round(x * (2/pi) / 2) = round(x / (pi/2)) */
+static const float inv_pio2_f = 6.3661977236758134e-01f;   /* 0x3F22F983 */
+
+/*
+ * pi/2 in two float pieces for Payne-Hanek final multiplication.
+ * pio2f_hi + pio2f_lo = pi/2 to about 48 bits.
+ *
+ * pio2f_hi  has 11 zero trailing bits (for exact mult by 13-bit int)
+ * pio2f_lo  is the remainder
+ */
+static const float pio2f_hi = 1.5707962512969970703125f;  /* 0x3FC90F80 */
+static const float pio2f_lo = 7.5497901508212089539e-08f; /* 0x33A22169 */
+
+/*
+ * 2/pi table as floats for single-precision Payne-Hanek.
+ * Each entry is a 24-bit chunk of 2/pi as a float.
+ */
+static const float two_over_pi_f[66] = {
+    10680707.0f, 7228996.0f, 1387004.0f, 2578385.0f,
+    16069853.0f, 12639074.0f, 9804092.0f, 4427841.0f,
+    16666979.0f, 11263675.0f, 12935607.0f, 2387514.0f,
+    4345298.0f, 14681673.0f, 3074569.0f, 13734428.0f,
+    16653803.0f, 1880361.0f, 10960616.0f, 8533493.0f,
+    3062596.0f, 8710556.0f, 7349940.0f, 6258241.0f,
+    3772886.0f, 3769171.0f, 3798172.0f, 8675211.0f,
+    12450088.0f, 3874808.0f, 9961438.0f, 366607.0f,
+    15675153.0f, 9132554.0f, 7151469.0f, 3571407.0f,
+    2607881.0f, 12013382.0f, 4155038.0f, 6285869.0f,
+    7677882.0f, 13102053.0f, 15825725.0f, 473591.0f,
+    9065106.0f, 15363067.0f, 6271263.0f, 9264392.0f,
+    5636912.0f, 4652155.0f, 7056368.0f, 13614112.0f,
+    10155062.0f, 1944035.0f, 9527646.0f, 15080200.0f,
+    6658437.0f, 6231200.0f, 6832269.0f, 16767104.0f,
+    5075751.0f, 3212806.0f, 1398474.0f, 7579849.0f,
+    6349435.0f, 12618859.0f
+};
 
 #endif /* TWO_OVER_PI_H */

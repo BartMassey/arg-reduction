@@ -123,4 +123,44 @@ static inline int32_t floor_to_int(double x) {
     return (int32_t)x;
 }
 
+/* ========== Float-specific helpers (32-bit only) ========== */
+
+/* 2^24 and 2^-24 as floats for 24-bit chunk manipulation */
+#define TWO24F   16777216.0f       /* 0x1p24f */
+#define TWON24F  5.9604644775390625e-8f  /* 0x1p-24f */
+
+/*
+ * scalbnf_fast - Scale float x by 2^n (no 64-bit types)
+ */
+static inline float scalbnf_fast(float x, int n) {
+    union { float f; uint32_t u; } scale;
+    if (n > 127) {
+        x *= 0x1p127f;
+        n -= 127;
+        if (n > 127) {
+            x *= 0x1p127f;
+            n -= 127;
+            if (n > 127) n = 127;
+        }
+    } else if (n < -126) {
+        x *= 0x1p-126f;
+        n += 126;
+        if (n < -126) {
+            x *= 0x1p-126f;
+            n += 126;
+            if (n < -126) n = -126;
+        }
+    }
+    scale.u = (uint32_t)(0x7f + n) << 23;
+    return x * scale.f;
+}
+
+/*
+ * floorf_to_int - Floor of float to int32_t
+ */
+static inline int32_t floorf_to_int(float x) {
+    int32_t i = (int32_t)x;
+    return (x < 0 && x != (float)i) ? i - 1 : i;
+}
+
 #endif /* REM_PIO2_COMMON_H */
